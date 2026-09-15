@@ -1,6 +1,6 @@
 """
 ================================================================================
-AIRSENSE — CHROMADB VECTOR STORE BUILD INDEX (Sprint 2 — Day 6)
+AIRSENSE — CHROMADB VECTOR STORE BUILD INDEX
 ================================================================================
 Loads processed chunks from chunks.json, generates embeddings via ONNX all-MiniLM-L6-v2,
 and persists chunks + metadata into a persistent ChromaDB vector store.

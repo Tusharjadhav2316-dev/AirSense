@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Wind,
-  Search,
   Sliders,
   CheckCircle2,
   Info,
   LogOut,
-  AlertTriangle
+  AlertTriangle,
+  Clock,
+  MapPin,
+  ShieldAlert,
+  BrainCircuit,
+  Activity
 } from 'lucide-react';
 import {
   Button,
@@ -16,9 +20,9 @@ import {
   RecommendationHeroSkeleton,
   PollutantCard,
   TrendChart,
-  BottomNav,
+  LocationSelector,
+  AQIBadge,
 } from '../components';
-import type { NavTab } from '../components';
 import {
   fetchHealth,
   fetchAQICurrent,
@@ -26,13 +30,23 @@ import {
   fetchAgentAdvice
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import type { HealthProfile, TrendPoint } from '../types';
+import { useLocation } from '../context/LocationContext';
+import { getPollutantSeverity } from '../utils/pollutant-severity';
+import type { HealthProfile, ActivityContext } from '../types';
 
 export const Dashboard: React.FC = () => {
-  const { user, healthProfile, homeLocation, logout, setHealthProfile } = useAuth();
-  const [city, setCity] = useState<string>(homeLocation || 'Pune');
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
-  const [customCityInput, setCustomCityInput] = useState<string>('');
+  const { user, healthProfile, logout, setHealthProfile } = useAuth();
+  const { selectedLocation } = useLocation();
+  const queryClient = useQueryClient();
+  const [activity, setActivity] = useState<ActivityContext | undefined>(undefined);
+
+  const handleProfileChange = async (profile: HealthProfile) => {
+    await setHealthProfile(profile);
+    queryClient.invalidateQueries({ queryKey: ['agentAdvice'] });
+    queryClient.invalidateQueries({ queryKey: ['aqiTrend'] });
+    queryClient.invalidateQueries({ queryKey: ['compare'] });
+    queryClient.invalidateQueries({ queryKey: ['alerts'] });
+  };
 
   // 1. Health check query
   const healthQuery = useQuery({
@@ -40,163 +54,175 @@ export const Dashboard: React.FC = () => {
     queryFn: fetchHealth,
   });
 
-  // 2. Current AQI query
+  // 2. Current AQI query (coordinate-first cache key)
   const aqiQuery = useQuery({
-    queryKey: ['aqiCurrent', city],
-    queryFn: () => fetchAQICurrent(city),
+    queryKey: ['aqiCurrent', selectedLocation.latitude, selectedLocation.longitude, selectedLocation.name],
+    queryFn: () => fetchAQICurrent(selectedLocation.name, selectedLocation.latitude, selectedLocation.longitude),
   });
 
-  // 3. Agent advice query
+  // 3. Agent advice query (coordinate-first cache key with profile & activity)
   const adviceQuery = useQuery({
-    queryKey: ['agentAdvice', city, healthProfile],
-    queryFn: () => fetchAgentAdvice(city, healthProfile),
+    queryKey: ['agentAdvice', selectedLocation.name, healthProfile, selectedLocation.latitude, selectedLocation.longitude, activity],
+    queryFn: () => fetchAgentAdvice(selectedLocation.name, healthProfile, selectedLocation.latitude, selectedLocation.longitude, activity),
   });
 
-  // 4. Trend query
+  // 4. Trend query (coordinate-first cache key with health profile)
   const trendQuery = useQuery({
-    queryKey: ['aqiTrend', city],
-    queryFn: () => fetchAQITrend(city, 30),
+    queryKey: ['aqiTrend', selectedLocation.name, 30, selectedLocation.latitude, selectedLocation.longitude, healthProfile],
+    queryFn: () => fetchAQITrend(selectedLocation.name, 30, selectedLocation.latitude, selectedLocation.longitude, healthProfile),
   });
 
-  const handleCitySelect = (newCity: string) => {
-    setCity(newCity);
-  };
+  const trendPoints = trendQuery.data?.trend || [];
+  const isCityError = aqiQuery.isError && !aqiQuery.data;
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (customCityInput.trim()) {
-      setCity(customCityInput.trim());
-      setCustomCityInput('');
+  // Pollutant data from real API
+  const pollutants = aqiQuery.data?.pollutants;
+  const dominantPollutantName = (aqiQuery.data?.dominant_pollutant || adviceQuery.data?.dominant_pollutant || 'PM2.5').toUpperCase();
+  const observationTimestamp = aqiQuery.data?.timestamp || '';
+
+  const formatTimestamp = (raw: string) => {
+    if (!raw) return 'Live observation';
+    try {
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return raw;
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    } catch {
+      return raw;
     }
   };
 
-  const mockTrendData: TrendPoint[] = Array.from({ length: 14 }).map((_, i) => {
-    const dateStr = `2026-08-${(i + 14).toString().padStart(2, '0')}`;
-    const baseAQI = 45 + Math.floor(Math.sin(i) * 20) + (i === 7 ? 65 : 0);
-    return {
-      date: dateStr,
-      aqi: baseAQI,
-      rolling_avg: 48 + i * 0.5,
-      is_anomaly: i === 7,
-    };
-  });
-
-  const trendPoints = trendQuery.data?.trend || mockTrendData;
-  const isCityError = aqiQuery.isError || adviceQuery.isError;
-
   return (
-    <div className="min-h-screen bg-deepAtmosphere text-mistWhite pb-24 selection:bg-clearSky selection:text-deepAtmosphere">
-      {/* Header Bar */}
-      <header className="sticky top-0 z-30 bg-[#0B1220]/90 backdrop-blur-md border-b border-slateInk/20 px-4 py-3">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-6">
+      {/* Context Bar — Clean Frosted Light Navigation with Location & Profile */}
+      <header className="rounded-2xl bg-white border border-slateInk/15 p-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-clearSky to-blue-600 flex items-center justify-center shadow-lg shadow-clearSky/20">
-              <Wind className="w-5 h-5 text-deepAtmosphere font-bold" />
+            <div className="w-10 h-10 rounded-xl bg-clearSky/15 border border-clearSky/30 flex items-center justify-center text-clearSky shadow-xs">
+              <Wind className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="font-display font-bold text-lg text-mistWhite tracking-tight">AirSense Dashboard</h1>
+                <h1 className="font-display font-bold text-lg text-deepAtmosphere tracking-tight">AirSense Dashboard</h1>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-clearSky/15 text-clearSky border border-clearSky/30">
-                  Sprint 3 — Day 12
+                  Health Reasoning
                 </span>
               </div>
-              <p className="text-xs text-slateInk">Welcome, {user?.email || 'User'}</p>
+              <p className="text-xs text-slateInk">Context: {user?.email || 'User'}</p>
             </div>
           </div>
 
-          {/* Quick Controls & Logout */}
-          <div className="flex flex-wrap items-center gap-2">
-            <form onSubmit={handleSearchSubmit} className="relative">
-              <input
-                type="text"
-                placeholder="Search city..."
-                value={customCityInput}
-                onChange={(e) => setCustomCityInput(e.target.value)}
-                className="pl-8 pr-3 py-1.5 rounded-xl bg-slateInk/10 border border-slateInk/30 text-xs text-mistWhite placeholder-slateInk focus:outline-none focus:border-clearSky w-32 md:w-40"
-              />
-              <Search className="w-3.5 h-3.5 text-slateInk absolute left-2.5 top-2.5" />
-            </form>
+          {/* Location & Health Profile Controls */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <LocationSelector />
 
-            <div className="flex items-center bg-slateInk/10 border border-slateInk/20 rounded-xl p-0.5">
-              {['Pune', 'Delhi', 'Honolulu', 'London'].map((c) => (
-                <button
-                  key={c}
-                  onClick={() => handleCitySelect(c)}
-                  className={`px-2.5 py-1 text-xs rounded-lg font-medium transition-all cursor-pointer ${
-                    city === c ? 'bg-clearSky text-deepAtmosphere font-semibold' : 'text-slateInk hover:text-mistWhite'
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
+            <div className="flex items-center gap-1.5 bg-mistWhite border border-slateInk/20 rounded-xl px-3 py-1.5 min-h-[38px]">
+              <span className="text-[11px] text-slateInk font-sans hidden sm:inline font-medium">Profile:</span>
+              <select
+                value={healthProfile}
+                onChange={(e) => handleProfileChange(e.target.value as HealthProfile)}
+                className="bg-transparent text-xs text-deepAtmosphere font-semibold focus:outline-none capitalize cursor-pointer"
+                aria-label="Select Health Profile"
+              >
+                <option value="none">General Population</option>
+                <option value="asthma">Asthma / Respiratory</option>
+                <option value="elderly">Older Adults</option>
+                <option value="child">Child / Pediatric</option>
+                <option value="outdoor_worker">Outdoor Worker</option>
+              </select>
             </div>
 
-            <select
-              value={healthProfile}
-              onChange={(e) => setHealthProfile(e.target.value as HealthProfile)}
-              className="px-3 py-1.5 rounded-xl bg-slateInk/10 border border-slateInk/30 text-xs text-mistWhite font-medium focus:outline-none focus:border-clearSky capitalize cursor-pointer"
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={logout}
+              leftIcon={<LogOut className="w-4 h-4 text-alertRust" />}
+              className="text-xs text-slateInk hover:text-alertRust min-h-[38px]"
             >
-              <option value="none" className="bg-[#111A2E]">General Population</option>
-              <option value="asthma" className="bg-[#111A2E]">Asthma / Respiratory</option>
-              <option value="elderly" className="bg-[#111A2E]">Elderly Care</option>
-              <option value="child" className="bg-[#111A2E]">Child / Pediatric</option>
-              <option value="outdoor_worker" className="bg-[#111A2E]">Outdoor Worker</option>
-            </select>
-
-            <Button variant="ghost" size="sm" onClick={logout} leftIcon={<LogOut className="w-4 h-4 text-alertRust" />}>
               Sign Out
             </Button>
           </div>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+      {/* Main Content Sections */}
+      <div className="space-y-6">
 
-        {/* System Health Status Bar */}
-        <div className="flex items-center justify-between p-3 rounded-2xl bg-[#131E32]/70 border border-slateInk/20 text-xs font-mono">
+        {/* Observation Freshness & System Pipeline Status Bar */}
+        <div className="flex flex-wrap items-center justify-between p-3.5 rounded-2xl bg-white border border-slateInk/15 shadow-xs text-xs font-mono gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 text-slateInk">
+              <MapPin className="w-3.5 h-3.5 text-clearSky shrink-0" />
+              <span>Location: <strong className="text-deepAtmosphere font-sans font-semibold">{selectedLocation.name}{selectedLocation.country ? `, ${selectedLocation.country}` : ''}</strong></span>
+              <span className="text-[10px] text-slateInk">({selectedLocation.latitude.toFixed(2)}°, {selectedLocation.longitude.toFixed(2)}°)</span>
+            </div>
+
+            {observationTimestamp && (
+              <div className="flex items-center gap-1 text-slateInk pl-2 border-l border-slateInk/20">
+                <Clock className="w-3.5 h-3.5 text-hazyAmber shrink-0" />
+                <span>Observed: <strong className="text-deepAtmosphere">{formatTimestamp(observationTimestamp)}</strong></span>
+                {selectedLocation.timezone && <span className="text-[10px] text-slateInk">({selectedLocation.timezone})</span>}
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center gap-2">
             {healthQuery.isSuccess ? (
-              <span className="flex items-center gap-1.5 text-emerald-400">
-                <CheckCircle2 className="w-4 h-4" />
-                FastAPI Backend Live (v{healthQuery.data.version})
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
+                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                Live Atmospheric Pipeline Active
               </span>
             ) : (
-              <span className="flex items-center gap-1.5 text-amber-400">
-                <Info className="w-4 h-4" />
-                Backend Standby / Local Mock Fallback Active
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-medium">
+                <Info className="w-3 h-3 text-amber-600" />
+                Syncing Network...
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3 text-slateInk">
-            <span>Location: <strong className="text-mistWhite">{city}</strong></span>
-            <span>Profile: <strong className="text-clearSky capitalize">{healthProfile}</strong></span>
-          </div>
         </div>
 
-        {/* CITY SEARCH ERROR STATE — Graceful Handling for Invalid Cities (404) */}
+        {/* ERROR STATE */}
         {isCityError ? (
-          <Card className="p-8 text-center space-y-4 border-alertRust/40 bg-alertRust/10">
+          <Card className="p-8 text-center space-y-4 border-alertRust/30 bg-red-50/50" variant="light">
             <AlertTriangle className="w-10 h-10 text-alertRust mx-auto" />
             <div>
-              <h3 className="font-display font-bold text-lg text-mistWhite">City Location Not Found</h3>
+              <h3 className="font-display font-bold text-lg text-deepAtmosphere">Location Telemetry Temporarily Unavailable</h3>
               <p className="text-xs text-slateInk max-w-md mx-auto mt-1">
-                Unable to locate atmospheric data for "{city}". Please check spelling or select one of the suggested cities below.
+                Unable to retrieve real-time atmospheric measurements for "{selectedLocation.name}". Please verify your network connection or select another global location.
               </p>
             </div>
-            <div className="flex justify-center gap-2 pt-2">
-              {['Pune', 'Delhi', 'Honolulu', 'London'].map((c) => (
-                <Button key={c} variant="secondary" size="sm" onClick={() => handleCitySelect(c)}>
-                  Select {c}
-                </Button>
-              ))}
+            <div className="flex justify-center pt-2">
+              <LocationSelector />
             </div>
           </Card>
         ) : (
           <>
-            {/* 1. LOCKED UI RULE: Recommendation-First Hierarchy Hero */}
-            <section>
-              {adviceQuery.isLoading ? (
+            {/* Activity Context Selector Bar */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+              <span className="text-slateInk font-sans text-[11px] font-medium shrink-0">What's your plan?</span>
+              {[
+                { id: undefined, label: 'General / Routine' },
+                { id: 'rest' as ActivityContext, label: '🏠 Stay Indoors' },
+                { id: 'walk' as ActivityContext, label: '🚶 Walk' },
+                { id: 'exercise' as ActivityContext, label: '🏃 Exercise / Run' },
+                { id: 'outdoor_work' as ActivityContext, label: '🔨 Work Outdoors' },
+              ].map((act) => (
+                <button
+                  key={act.id || 'default'}
+                  onClick={() => setActivity(act.id)}
+                  className={`px-3 py-1 rounded-full border text-xs font-medium transition-all shrink-0 cursor-pointer ${
+                    activity === act.id
+                      ? 'bg-clearSky text-white border-clearSky shadow-xs'
+                      : 'bg-white text-slateInk border-slateInk/20 hover:border-slateInk/40 hover:text-deepAtmosphere'
+                  }`}
+                >
+                  {act.label}
+                </button>
+              ))}
+            </div>
+
+            {/* LEVEL 1: Primary AI Health Reasoning Hero Element */}
+            <section aria-label="AI Health Guidance">
+              {adviceQuery.isLoading || aqiQuery.isLoading ? (
                 <RecommendationHeroSkeleton />
               ) : adviceQuery.data ? (
                 <RecommendationHero
@@ -205,33 +231,97 @@ export const Dashboard: React.FC = () => {
                   sources={adviceQuery.data.sources}
                   aqiValue={adviceQuery.data.aqi_value}
                   aqiCategory={adviceQuery.data.aqi_category}
-                  city={city}
+                  city={selectedLocation.name}
                   usedAiGeneration={adviceQuery.data.used_ai_generation}
                   healthProfile={healthProfile}
                 />
-              ) : (
+              ) : aqiQuery.data ? (
                 <RecommendationHero
-                  recommendation={`Air quality in ${city} is currently moderate. Asthmatic individuals should limit prolonged outdoor exertion.`}
-                  why="Particulate matter (PM2.5) levels exceed standard WHO air quality threshold guidelines for sensitive respiratory conditions."
-                  sources={['WHO Global Air Quality Guidelines 2021', 'EPA AQI Technical Assistance Guidance']}
-                  aqiValue={aqiQuery.data?.aqi || 84}
-                  aqiCategory={aqiQuery.data?.category || 'Moderate'}
-                  city={city}
+                  recommendation={`Air quality in ${selectedLocation.name} is currently ${aqiQuery.data.category.toLowerCase()}. Consider standard respiratory precautions if engaging in outdoor activities.`}
+                  why="Particulate and gas concentrations are continuously evaluated under WHO and US EPA air quality standards."
+                  sources={['WHO Global Air Quality Guidelines (2021)', 'US EPA Air Quality Index Guidance']}
+                  aqiValue={aqiQuery.data.aqi}
+                  aqiCategory={aqiQuery.data.category}
+                  city={selectedLocation.name}
                   usedAiGeneration={true}
                   healthProfile={healthProfile}
                 />
-              )}
+              ) : null}
             </section>
 
-            {/* 2. Secondary Supporting Row: Pollutant Cards Grid */}
-            <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display font-semibold text-lg text-mistWhite flex items-center gap-2">
-                  <Sliders className="w-4 h-4 text-clearSky" />
-                  <span>Pollutant Measurements & Data Breakdown</span>
-                </h2>
+            {/* LEVEL 2 & 3: Atmospheric Context & Dominant Pollutant Focus Strip */}
+            <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5" aria-label="Atmospheric Context">
+              {/* Dominant Pollutant Focus Card */}
+              <div className="p-4 rounded-2xl bg-white border border-slateInk/15 shadow-xs flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center shrink-0">
+                    <ShieldAlert className="w-4.5 h-4.5 text-hazyAmber" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slateInk">Key Driver</span>
+                    <h3 className="font-display font-bold text-sm text-deepAtmosphere">
+                      {dominantPollutantName}
+                    </h3>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-hazyAmber/15 text-hazyAmber border border-hazyAmber/30">
+                  Primary Concern
+                </span>
+              </div>
+
+              {/* AQI Supporting Evidence Card */}
+              <div className="p-4 rounded-2xl bg-white border border-slateInk/15 shadow-xs flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-clearSky/10 border border-clearSky/25 flex items-center justify-center shrink-0">
+                    <Activity className="w-4.5 h-4.5 text-clearSky" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slateInk">Technical AQI</span>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="font-mono font-bold text-lg text-deepAtmosphere">
+                        {aqiQuery.data?.aqi ?? adviceQuery.data?.aqi_value ?? '—'}
+                      </span>
+                      <span className="text-xs text-slateInk font-sans font-medium">
+                        ({aqiQuery.data?.category ?? adviceQuery.data?.aqi_category ?? 'Moderate'})
+                      </span>
+                    </div>
+                  </div>
+                </div>
                 {aqiQuery.data && (
-                  <span className="text-xs font-mono text-slateInk">Source: {aqiQuery.data.data_source}</span>
+                  <AQIBadge aqi={aqiQuery.data.aqi} category={aqiQuery.data.category} size="sm" />
+                )}
+              </div>
+
+              {/* Health Profile Alignment Card */}
+              <div className="p-4 rounded-2xl bg-white border border-slateInk/15 shadow-xs flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/25 flex items-center justify-center shrink-0">
+                    <BrainCircuit className="w-4.5 h-4.5 text-blue-600" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slateInk">Target Sensitivity</span>
+                    <h3 className="font-display font-bold text-sm text-deepAtmosphere capitalize">
+                      {healthProfile === 'none' ? 'General Population' : `${healthProfile} Care`}
+                    </h3>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-xs font-sans font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                  Active
+                </span>
+              </div>
+            </section>
+
+            {/* LEVEL 4: Real Pollutant Measurements Grid (Dynamic WHO/EPA Severity) */}
+            <section className="space-y-3.5" aria-label="Pollutant Measurements">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-clearSky" />
+                  <h2 className="font-display font-semibold text-base text-deepAtmosphere">
+                    Pollutant Concentrations & Breakdowns
+                  </h2>
+                </div>
+                {aqiQuery.data && (
+                  <span className="text-xs font-mono text-slateInk">Data Source: {aqiQuery.data.data_source}</span>
                 )}
               </div>
 
@@ -239,65 +329,81 @@ export const Dashboard: React.FC = () => {
                 <PollutantCard
                   name="PM2.5"
                   chemicalFormula="Fine Particles"
-                  value={aqiQuery.data?.pollutants?.pm2_5 ?? 24.8}
+                  value={pollutants?.pm2_5 ?? 0}
                   unit="µg/m³"
-                  status={aqiQuery.data?.aqi && aqiQuery.data.aqi > 100 ? 'Unhealthy' : 'Moderate'}
-                  description="Respiratory tract penetration"
+                  status={getPollutantSeverity('pm2_5', pollutants?.pm2_5).category}
+                  description="Alveolar respiratory penetration"
+                  isDominant={dominantPollutantName.includes('PM2.5') || dominantPollutantName.includes('PM2_5')}
                 />
                 <PollutantCard
                   name="PM10"
                   chemicalFormula="Coarse Dust"
-                  value={aqiQuery.data?.pollutants?.pm10 ?? 52.1}
+                  value={pollutants?.pm10 ?? 0}
                   unit="µg/m³"
-                  status="Good"
-                  description="Inhalable coarse particles"
+                  status={getPollutantSeverity('pm10', pollutants?.pm10).category}
+                  description="Inhalable particulate matter"
+                  isDominant={dominantPollutantName.includes('PM10')}
                 />
                 <PollutantCard
                   name="O3"
                   chemicalFormula="Ozone"
-                  value={aqiQuery.data?.pollutants?.o3 ?? 38.4}
+                  value={pollutants?.o3 ?? 0}
                   unit="µg/m³"
-                  status="Good"
-                  description="Ground-level photochemical ozone"
+                  status={getPollutantSeverity('o3', pollutants?.o3).category}
+                  description="Photochemical ground ozone"
+                  isDominant={dominantPollutantName.includes('O3') || dominantPollutantName.includes('OZONE')}
                 />
                 <PollutantCard
                   name="NO2"
                   chemicalFormula="Nitrogen Dioxide"
-                  value={aqiQuery.data?.pollutants?.no2 ?? 18.6}
+                  value={pollutants?.no2 ?? 0}
                   unit="µg/m³"
-                  status="Good"
-                  description="Traffic & combustion emission"
+                  status={getPollutantSeverity('no2', pollutants?.no2).category}
+                  description="Combustion & traffic emissions"
+                  isDominant={dominantPollutantName.includes('NO2')}
                 />
                 <PollutantCard
                   name="SO2"
                   chemicalFormula="Sulfur Dioxide"
-                  value={aqiQuery.data?.pollutants?.so2 ?? 5.2}
+                  value={pollutants?.so2 ?? 0}
                   unit="µg/m³"
-                  status="Good"
-                  description="Industrial energy emission"
+                  status={getPollutantSeverity('so2', pollutants?.so2).category}
+                  description="Industrial sulfur emissions"
+                  isDominant={dominantPollutantName.includes('SO2')}
                 />
                 <PollutantCard
                   name="CO"
                   chemicalFormula="Carbon Monoxide"
-                  value={aqiQuery.data?.pollutants?.co ?? 310.0}
+                  value={pollutants?.co ?? 0}
                   unit="µg/m³"
-                  status="Good"
-                  description="Vehicle exhaust gas"
+                  status={getPollutantSeverity('co', pollutants?.co).category}
+                  description="Vehicle combustion byproducts"
+                  isDominant={dominantPollutantName.includes('CO') && !dominantPollutantName.includes('PM')}
                 />
               </div>
             </section>
 
-            {/* 3. 30-Day Trend & Anomaly Chart */}
-            <section>
-              <TrendChart data={trendPoints} days={30} title={`${city} — 30-Day AQI Trend & Spikes`} />
+            {/* LEVEL 5: Real Historical Telemetry or Honest Initial Logging Notice */}
+            <section aria-label="Historical Telemetry">
+              {trendPoints.length > 0 ? (
+                <TrendChart data={trendPoints} days={30} title={`${selectedLocation.name} — 30-Day AQI Trend & Spikes`} />
+              ) : (
+                <Card className="p-6 text-center space-y-2 border-slateInk/15 bg-white" variant="light">
+                  <div className="w-8 h-8 rounded-full bg-slateInk/10 flex items-center justify-center mx-auto text-slateInk">
+                    <Clock className="w-4 h-4" />
+                  </div>
+                  <h4 className="font-display font-semibold text-sm text-deepAtmosphere">
+                    Historical Telemetry Logging for {selectedLocation.name}
+                  </h4>
+                  <p className="text-xs text-slateInk max-w-md mx-auto leading-relaxed">
+                    AirSense records atmospheric observations continuously as you monitor {selectedLocation.name}. Statistical rolling averages and anomaly spike detection will graph here as telemetry builds.
+                  </p>
+                </Card>
+              )}
             </section>
           </>
         )}
-
-      </main>
-
-      {/* Responsive Bottom Navigation */}
-      <BottomNav activeTab={activeTab} onTabChange={(t) => setActiveTab(t)} />
+      </div>
     </div>
   );
 };

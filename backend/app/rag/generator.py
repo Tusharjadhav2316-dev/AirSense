@@ -9,7 +9,7 @@ via OpenRouter API (anthropic/claude-opus-5) or fallback grounded synthesis engi
 
 import json
 import httpx
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from app.core.config import settings
 
 GROUNDED_SYSTEM_PROMPT = (
@@ -22,19 +22,21 @@ GROUNDED_SYSTEM_PROMPT = (
     "4. Cite the exact source supporting each claim."
 )
 
+from app.services.personalization import synthesize_personalized_guidance, normalize_health_profile, normalize_activity_context
+
 def _build_grounded_fallback(
     aqi_data: Dict[str, Any],
     health_profile: str,
-    retrieved_chunks: List[Dict[str, Any]]
+    retrieved_chunks: List[Dict[str, Any]],
+    activity: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Deterministic grounded synthesis engine used when OpenRouter API is unconfigured or offline.
-    Extracts advice directly from the top retrieved WHO/EPA chunks without hallucinating.
+    Extracts advice directly from the centralized personalization engine and retrieved WHO/EPA chunks without hallucinating.
     """
     aqi = aqi_data.get("aqi", 0)
     category = aqi_data.get("category", "Good")
     dominant = aqi_data.get("dominant_pollutant", "PM2.5")
-    profile = health_profile.lower()
 
     sources = []
     seen_sources = set()
@@ -50,50 +52,13 @@ def _build_grounded_fallback(
     if not sources:
         sources = [{"title": "WHO/EPA Air Quality Guidelines", "section": "Standard Public Health Advice"}]
 
-    # Personalized advice logic grounded in AQI category & health profile
-    if profile == "asthma":
-        if aqi <= 50:
-            rec = "Air quality is good. You can enjoy outdoor activities normally, but keep your rescue inhaler accessible."
-            why = f"PM2.5 and pollutant levels are within safe WHO limits, posing minimal risk for asthmatics."
-        elif aqi <= 100:
-            rec = "Moderate air quality. Limit prolonged strenuous outdoor exertion if you experience coughing or shortness of breath."
-            why = f"Elevated {dominant} can cause mild bronchial sensitivity in individuals with asthma."
-        else:
-            rec = "Unhealthy air quality for asthma. Avoid strenuous outdoor activities, keep windows closed, and use an indoor air purifier."
-            why = f"High levels of {dominant} (AQI {aqi}) trigger acute airway inflammation and asthma attacks as documented by WHO guidelines."
-
-    elif profile == "elderly":
-        if aqi <= 50:
-            rec = "Air quality is clean and safe for outdoor walks and physical activity."
-            why = "Atmospheric pollutant levels are well within WHO target guidelines."
-        elif aqi <= 100:
-            rec = "Air quality is acceptable. Consider shorter outdoor walks if you feel chest tightness or throat irritation."
-            why = f"Moderate {dominant} concentrations may cause mild cardiopulmonary fatigue in older adults."
-        else:
-            rec = "Unhealthy air quality. Stay indoors in a clean air environment and avoid outdoor exercise."
-            why = f"AQI of {aqi} due to elevated {dominant} increases cardiovascular stress and respiratory irritation in seniors."
-
-    elif profile == "child":
-        if aqi <= 50:
-            rec = "Air quality is optimal for outdoor play, sports, and school recess."
-            why = "Pollutant concentrations meet WHO safe exposure targets."
-        elif aqi <= 100:
-            rec = "Moderate air quality. Schedule active outdoor play for early morning hours when pollution levels are lower."
-            why = f"Children breathe faster and absorb higher pollutant doses relative to body weight."
-        else:
-            rec = "Unhealthy air quality. Move active play indoors and avoid outdoor school sports during peak hours."
-            why = f"High {dominant} levels (AQI {aqi}) increase susceptibility to acute lung irritation in developing lungs."
-
-    else:  # General population
-        if aqi <= 50:
-            rec = "Air quality is satisfactory. Enjoy outdoor activities, exercise, and outdoor sports freely."
-            why = "Pollutant levels meet WHO and EPA public health safety guidelines."
-        elif aqi <= 100:
-            rec = "Air quality is acceptable for most people. Unusually sensitive individuals should monitor outdoor symptoms."
-            why = f"{dominant} levels are moderate but within standard EPA acceptable ranges."
-        else:
-            rec = "Unhealthy air quality. Reduce prolonged or heavy outdoor exertion, especially during afternoon hours."
-            why = f"Elevated {dominant} (AQI {aqi}) exceeds health-protective thresholds set by EPA and WHO guidelines."
+    rec, why = synthesize_personalized_guidance(
+        aqi=aqi,
+        category=category,
+        dominant_pollutant=dominant,
+        health_profile=health_profile,
+        activity=activity
+    )
 
     return {
         "recommendation_sentence": rec,
@@ -104,7 +69,8 @@ def _build_grounded_fallback(
 async def generate_recommendation(
     aqi_data: Dict[str, Any],
     health_profile: str,
-    retrieved_chunks: List[Dict[str, Any]]
+    retrieved_chunks: List[Dict[str, Any]],
+    activity: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Generates a personalized, WHO/EPA-grounded recommendation via OpenRouter API (anthropic/claude-opus-5)
@@ -115,7 +81,9 @@ async def generate_recommendation(
 
     if not api_key:
         print("[INFO] OpenRouter API key not configured. Using grounded RAG fallback engine.")
-        return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks)
+        return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks, activity=activity)
+
+    act_str = f"\nACTIVITY CONTEXT: {activity}" if activity else ""
 
     # Format retrieved WHO/EPA chunks into prompt context
     context_str = "\n\n".join([
@@ -127,12 +95,12 @@ async def generate_recommendation(
         f"LOCATION & AQI DATA:\n"
         f"City: {aqi_data.get('city')}, AQI: {aqi_data.get('aqi')} ({aqi_data.get('category')}), "
         f"Dominant Pollutant: {aqi_data.get('dominant_pollutant')}\n"
-        f"USER HEALTH PROFILE: {health_profile}\n\n"
+        f"USER HEALTH PROFILE: {health_profile}{act_str}\n\n"
         f"RETRIEVED WHO/EPA GUIDELINE CONTEXT:\n{context_str}\n\n"
         f"TASK:\n"
         f"Respond strictly in valid JSON with this exact structure:\n"
         f"{{\n"
-        f'  "recommendation_sentence": "<1 clear actionable recommendation sentence tailored to profile>",\n'
+        f'  "recommendation_sentence": "<1 clear actionable recommendation sentence tailored to profile and activity>",\n'
         f'  "why_explanation": "<1 explanation sentence grounded ONLY in retrieved context>",\n'
         f'  "sources": [{{"title": "<source name>", "section": "<section name>"}}]\n'
         f"}}\n"
@@ -167,7 +135,7 @@ async def generate_recommendation(
             
             if not choices or not choices[0].get("message", {}).get("content"):
                 print("[WARN] OpenRouter returned an empty model response. Using grounded fallback.")
-                return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks)
+                return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks, activity=activity)
 
             raw_text = choices[0]["message"]["content"].strip()
 
@@ -237,9 +205,9 @@ async def generate_recommendation(
     except httpx.HTTPStatusError as e:
         status_code = e.response.status_code
         print(f"[WARN] OpenRouter API error HTTP {status_code}. Using grounded RAG fallback.")
-        return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks)
+        return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks, activity=activity)
     except Exception as e:
         print(f"[WARN] OpenRouter connection failed ({type(e).__name__}). Using grounded RAG fallback.")
-        return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks)
+        return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks, activity=activity)
 
-    return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks)
+    return _build_grounded_fallback(aqi_data, health_profile, retrieved_chunks, activity=activity)

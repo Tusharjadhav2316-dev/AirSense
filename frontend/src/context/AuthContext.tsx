@@ -5,8 +5,9 @@ import {
   registerUser as apiRegister,
   oauthLoginUser as apiOAuthLogin,
   getCurrentUser,
+  updateUserProfile,
 } from '../api/client';
-import { authenticateWithGoogle, authenticateWithApple } from '../api/firebase';
+import { authenticateWithGoogle } from '../api/google-auth';
 
 interface AuthContextType {
   user: User | null;
@@ -20,8 +21,8 @@ interface AuthContextType {
   signInWithGoogle: (options?: { healthProfile?: HealthProfile; homeLocation?: string }) => Promise<void>;
   signInWithApple: (options?: { healthProfile?: HealthProfile; homeLocation?: string }) => Promise<void>;
   logout: () => void;
-  setHealthProfile: (profile: HealthProfile) => void;
-  setHomeLocation: (location: string) => void;
+  setHealthProfile: (profile: HealthProfile) => Promise<void>;
+  setHomeLocation: (location: string) => Promise<void>;
 }
 
 const TOKEN_KEY = 'airsense_auth_token';
@@ -31,7 +32,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
   const [user, setUser] = useState<User | null>(null);
-  const [healthProfile, setHealthProfileState] = useState<HealthProfile>('asthma');
+  const [healthProfile, setHealthProfileState] = useState<HealthProfile>('none');
   const [homeLocation, setHomeLocationState] = useState<string>('Pune');
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
@@ -42,8 +43,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const userData = await getCurrentUser(token);
           setUser(userData);
-          setHealthProfileState(userData.health_profile);
-          setHomeLocationState(userData.home_location);
+          setHealthProfileState(userData.health_profile || 'none');
+          setHomeLocationState(userData.home_location || 'Pune');
         } catch (err) {
           console.warn('Invalid or expired token, logging out.');
           localStorage.removeItem(TOKEN_KEY);
@@ -61,8 +62,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem(TOKEN_KEY, res.access_token);
     setToken(res.access_token);
     setUser(res.user);
-    setHealthProfileState(res.user.health_profile);
-    setHomeLocationState(res.user.home_location);
+    setHealthProfileState(res.user.health_profile || 'none');
+    setHomeLocationState(res.user.home_location || 'Pune');
   };
 
   const register = async (data: RegisterRequest) => {
@@ -70,59 +71,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem(TOKEN_KEY, res.access_token);
     setToken(res.access_token);
     setUser(res.user);
-    setHealthProfileState(res.user.health_profile);
-    setHomeLocationState(res.user.home_location);
+    setHealthProfileState(res.user.health_profile || 'none');
+    setHomeLocationState(res.user.home_location || 'Pune');
   };
 
   const signInWithGoogle = async (options?: { healthProfile?: HealthProfile; homeLocation?: string }) => {
-    const oauthRes = await authenticateWithGoogle();
+    const { idToken } = await authenticateWithGoogle();
     const res = await apiOAuthLogin({
       provider: 'google',
-      email: oauthRes.email,
-      id_token: oauthRes.idToken,
+      id_token: idToken,
       health_profile: options?.healthProfile || healthProfile,
       home_location: options?.homeLocation || homeLocation,
     });
     localStorage.setItem(TOKEN_KEY, res.access_token);
     setToken(res.access_token);
     setUser(res.user);
-    setHealthProfileState(res.user.health_profile);
-    setHomeLocationState(res.user.home_location);
+    setHealthProfileState(res.user.health_profile || 'none');
+    setHomeLocationState(res.user.home_location || 'Pune');
   };
 
-  const signInWithApple = async (options?: { healthProfile?: HealthProfile; homeLocation?: string }) => {
-    const oauthRes = await authenticateWithApple();
-    const res = await apiOAuthLogin({
-      provider: 'apple',
-      email: oauthRes.email,
-      id_token: oauthRes.idToken,
-      health_profile: options?.healthProfile || healthProfile,
-      home_location: options?.homeLocation || homeLocation,
-    });
-    localStorage.setItem(TOKEN_KEY, res.access_token);
-    setToken(res.access_token);
-    setUser(res.user);
-    setHealthProfileState(res.user.health_profile);
-    setHomeLocationState(res.user.home_location);
+  const signInWithApple = async (_options?: { healthProfile?: HealthProfile; homeLocation?: string }) => {
+    throw new Error('Apple Sign-In is not currently configured on this server.');
   };
 
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY);
     setToken(null);
     setUser(null);
+    setHealthProfileState('none');
   };
 
-  const setHealthProfile = (profile: HealthProfile) => {
+  const setHealthProfile = async (profile: HealthProfile) => {
     setHealthProfileState(profile);
     if (user) {
       setUser({ ...user, health_profile: profile });
     }
+    if (token) {
+      try {
+        const updated = await updateUserProfile(token, { health_profile: profile });
+        setUser(updated);
+      } catch (err) {
+        console.warn('Failed to persist health profile update to backend:', err);
+      }
+    }
   };
 
-  const setHomeLocation = (location: string) => {
+  const setHomeLocation = async (location: string) => {
     setHomeLocationState(location);
     if (user) {
       setUser({ ...user, home_location: location });
+    }
+    if (token) {
+      try {
+        const updated = await updateUserProfile(token, { home_location: location });
+        setUser(updated);
+      } catch (err) {
+        console.warn('Failed to persist home location update to backend:', err);
+      }
     }
   };
 

@@ -1,6 +1,6 @@
 """
 ================================================================================
-AIRSENSE — FULL RAG PIPELINE END-TO-END TEST (Sprint 2 — Day 7)
+AIRSENSE — FULL RAG PIPELINE END-TO-END VERIFICATION
 ================================================================================
 Executes the full end-to-end chain across 4 distinct health profile x AQI category
 combinations:

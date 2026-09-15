@@ -6,11 +6,25 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
   return {
-    // Expose both standard VITE_ prefixes and BACKEND_ / API_ prefixes
-    envPrefix: ['VITE_', 'BACKEND_', 'API_'],
+    // Expose standard VITE_ prefixes as well as GOOGLE_, BACKEND_, and API_ prefixes
+    envPrefix: ['VITE_', 'BACKEND_', 'API_', 'GOOGLE_'],
     define: {
       'import.meta.env.BACKEND_URL': JSON.stringify(env.BACKEND_URL || process.env.BACKEND_URL || ''),
       'import.meta.env.API_URL': JSON.stringify(env.API_URL || process.env.API_URL || ''),
+      'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(
+        env.VITE_GOOGLE_CLIENT_ID ||
+        env.GOOGLE_CLIENT_ID ||
+        process.env.VITE_GOOGLE_CLIENT_ID ||
+        process.env.GOOGLE_CLIENT_ID ||
+        ''
+      ),
+      'import.meta.env.GOOGLE_CLIENT_ID': JSON.stringify(
+        env.VITE_GOOGLE_CLIENT_ID ||
+        env.GOOGLE_CLIENT_ID ||
+        process.env.VITE_GOOGLE_CLIENT_ID ||
+        process.env.GOOGLE_CLIENT_ID ||
+        ''
+      ),
     },
   };
 });

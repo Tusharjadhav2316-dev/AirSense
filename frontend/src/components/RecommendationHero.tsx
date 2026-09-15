@@ -24,6 +24,7 @@ export const RecommendationHero: React.FC<RecommendationHeroProps> = ({
   aqiCategory = 'Moderate',
   city = 'Pune',
   usedAiGeneration = true,
+  healthProfile,
   className = '',
 }) => {
   const categoryLower = (aqiCategory || '').toLowerCase();
@@ -43,11 +44,17 @@ export const RecommendationHero: React.FC<RecommendationHeroProps> = ({
     >
       {/* Top Header Row: AI Badge & Compact Supporting AQI Badge */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6 relative z-10">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-clearSky/10 border border-clearSky/25 text-clearSky text-xs font-semibold">
             <BrainCircuit className="w-3.5 h-3.5" />
             <span>AI Health Guidance — {city}</span>
           </div>
+
+          {healthProfile && healthProfile !== 'none' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slateInk/10 text-slateInk border border-slateInk/20 text-xs font-medium capitalize">
+              Tailored for {healthProfile.replace('_', ' ')}
+            </span>
+          )}
 
           {!usedAiGeneration && isGood && (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-clearSky/15 text-clearSky text-xs font-medium">

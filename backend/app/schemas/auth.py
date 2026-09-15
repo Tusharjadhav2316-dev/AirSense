@@ -18,6 +18,10 @@ class OAuthLoginRequest(BaseModel):
     health_profile: Optional[str] = Field("none", description="Health profile")
     home_location: Optional[str] = Field("Pune", description="Home location")
 
+class UserProfileUpdateRequest(BaseModel):
+    health_profile: Optional[str] = Field(None, description="Health profile ('none', 'asthma', 'elderly', 'child', 'outdoor_worker')")
+    home_location: Optional[str] = Field(None, description="Home location city")
+
 class UserOut(BaseModel):
     id: int
     email: str

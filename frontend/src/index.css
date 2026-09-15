@@ -33,6 +33,28 @@
   .font-mono {
     font-family: 'IBM Plex Mono', monospace;
   }
+
+  /* Smooth Focus Rings for Accessible Navigation */
+  *:focus-visible {
+    outline: 2px solid #4FA8E0;
+    outline-offset: 2px;
+  }
+
+  /* Custom Clean Scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.25);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.45);
+  }
 }
 
 @layer utilities {
@@ -55,6 +77,23 @@
   .ambient-hazardous {
     background: linear-gradient(135deg, rgba(214, 69, 69, 0.15) 0%, rgba(244, 247, 250, 0.90) 60%, #FFFFFF 100%);
     border-color: rgba(214, 69, 69, 0.35);
+  }
+
+  /* Safe Area Padding for Mobile Bottom Bar */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 16px);
+  }
+}
+
+/* Reduced Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

@@ -1,26 +1,30 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation as useRouterLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LocationProvider } from './context/LocationContext';
 import { Landing, Auth, Dashboard, ComparePage, TrendsPage, ChatPage, AlertsPage, SettingsPage } from './pages';
-import { AppShell } from './components';
+import { AppShell, ErrorBoundary } from './components';
 import { Loader2 } from 'lucide-react';
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      staleTime: 3 * 60 * 1000, // 3 minutes fresh cache to prevent duplicate fetches
+      gcTime: 10 * 60 * 1000,    // 10 minutes garbage collection time
       refetchOnWindowFocus: false,
       retry: 1,
     },
   },
 });
 
+
 /**
  * ProtectedRoute component — guards private pages and redirects unauthenticated users to /login
  */
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
-  const location = useLocation();
+  const location = useRouterLocation();
 
   if (isLoading) {
     return (
@@ -103,12 +107,17 @@ export function AppRoutes() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
-      </AuthProvider>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <LocationProvider>
+            <BrowserRouter>
+              <AppRoutes />
+            </BrowserRouter>
+          </LocationProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
+

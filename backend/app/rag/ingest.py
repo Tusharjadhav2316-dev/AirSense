@@ -1,6 +1,6 @@
 """
 ================================================================================
-AIRSENSE — RAG INGESTION & CHUNKING SCRIPT (Sprint 2 — Day 5)
+AIRSENSE — RAG INGESTION & CHUNKING SCRIPT
 ================================================================================
 Extracts and chunks authoritative health guideline text from official WHO (2021)
 and EPA AirNow source documents into clean, metadata-tagged JSON chunks for vector search.

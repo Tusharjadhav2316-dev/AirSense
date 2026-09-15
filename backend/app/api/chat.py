@@ -1,6 +1,6 @@
 """
 ================================================================================
-AIRSENSE — CHAT API ROUTER (Sprint 2 — Day 9)
+AIRSENSE — CONVERSATIONAL AI HEALTH CHAT API ROUTER
 ================================================================================
 Exposes POST /chat for conversational RAG health guidance.
 ================================================================================

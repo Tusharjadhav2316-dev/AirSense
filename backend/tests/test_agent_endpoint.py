@@ -1,8 +1,8 @@
 """
 ================================================================================
-AIRSENSE — AGENT WORKFLOW ENDPOINT UNIT & INTEGRATION TESTS (Sprint 2 — Day 8)
+AIRSENSE — AGENT WORKFLOW ENDPOINT UNIT & INTEGRATION TESTS
 ================================================================================
-Tests POST /agent/advice across 6 total calls (3 cities x 2 health profiles):
+Tests POST /agent/advice across test matrices (cities x health profiles):
   - Confirms threshold branching: Good AQI (<= 50) skips RAG/LLM (used_ai_generation=False)
   - Confirms Moderate+ AQI (> 50) executes RAG/LLM (used_ai_generation=True)
   - Confirms personalization and source citations

@@ -47,9 +47,14 @@ def log_aqi_reading(db: Session, data: Dict[str, Any]) -> AQIReading:
     )
     
     db.add(reading)
-    db.commit()
-    db.refresh(reading)
+    try:
+        db.commit()
+        db.refresh(reading)
+    except Exception as e:
+        db.rollback()
+        print(f"[WARN] Failed to log AQI reading: {e}")
     return reading
+
 
 def get_historical_aqi_readings(db: Session, city_name: str, limit: int = 100) -> List[AQIReading]:
     """

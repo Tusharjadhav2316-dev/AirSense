@@ -10,9 +10,17 @@ from app.api.chat import router as chat_router
 from app.api.auth import router as auth_router
 from app.api.alerts import router as alerts_router
 
-# Safe startup database tables initialization
+# Safe startup database tables initialization and column migrations
 try:
     Base.metadata.create_all(bind=engine)
+    # Check if google_sub column exists on users table, if not add it
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        try:
+            conn.execute(text("ALTER TABLE users ADD COLUMN google_sub VARCHAR"))
+            conn.commit()
+        except Exception:
+            pass
 except Exception as exc:
     # Log notice for serverless environments
     pass

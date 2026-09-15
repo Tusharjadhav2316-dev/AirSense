@@ -1,12 +1,13 @@
 import React from 'react';
 import { Sparkles, Wind } from 'lucide-react';
 import { LocationSelector } from './LocationSelector';
+import type { LocationItem } from '../types';
 
 export interface PageHeaderProps {
   title?: string;
   subtitle?: string;
   selectedCity?: string;
-  onCityChange?: (city: string) => void;
+  onLocationSelect?: (location: LocationItem) => void;
   showLocationSelector?: boolean;
   actions?: React.ReactNode;
   className?: string;
@@ -15,8 +16,7 @@ export interface PageHeaderProps {
 export const PageHeader: React.FC<PageHeaderProps> = ({
   title,
   subtitle,
-  selectedCity = 'Pune',
-  onCityChange,
+  onLocationSelect,
   showLocationSelector = true,
   actions,
   className = '',
@@ -48,17 +48,13 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
 
       {/* Right: Generic Privacy-Preserving Indicator & Location Selector */}
       <div className="flex items-center gap-2.5">
-        {/* Generic "Personalized Guidance Active" badge — No explicit health conditions exposed */}
         <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-clearSky/10 border border-clearSky/25 text-clearSky text-[11px] font-medium">
           <Sparkles className="w-3 h-3 shrink-0" />
           <span>Personalized AI Guidance</span>
         </div>
 
         {showLocationSelector && (
-          <LocationSelector
-            selectedCity={selectedCity}
-            onCityChange={onCityChange}
-          />
+          <LocationSelector onLocationSelect={onLocationSelect} />
         )}
 
         {actions}

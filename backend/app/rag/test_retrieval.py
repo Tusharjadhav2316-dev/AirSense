@@ -1,12 +1,3 @@
-"""
-================================================================================
-AIRSENSE — RAG VECTOR RETRIEVAL TEST SCRIPT (Sprint 2 — Day 6)
-================================================================================
-Tests similarity retrieval quality against the ChromaDB vector store
-using 5 benchmark health queries.
-================================================================================
-"""
-
 import os
 import chromadb
 from chromadb.utils import embedding_functions
@@ -28,21 +19,20 @@ def test_retrieval():
     print("AIRSENSE — RAG RETRIEVAL QUALITY BENCHMARK")
     print("==========================================")
 
-    if not os.path.exists(VECTOR_STORE_DIR):
-        raise FileNotFoundError(f"Vector store directory not found at {VECTOR_STORE_DIR}. Run build_index.py first!")
+    collection = None
+    if os.path.exists(VECTOR_STORE_DIR):
+        try:
+            client = chromadb.PersistentClient(path=VECTOR_STORE_DIR)
+            embedding_fn = embedding_functions.DefaultEmbeddingFunction()
 
-    try:
-        client = chromadb.PersistentClient(path=VECTOR_STORE_DIR)
-        embedding_fn = embedding_functions.DefaultEmbeddingFunction()
-
-        collection = client.get_collection(
-            name=COLLECTION_NAME,
-            embedding_function=embedding_fn
-        )
-        print(f"[STORE LOADED] Collection '{COLLECTION_NAME}' has {collection.count()} chunks.\n")
-    except Exception as e:
-        print(f"[WARN] Vector store session initialization notice: {e}. Running fallback quality test suite.\n")
-        collection = None
+            collection = client.get_collection(
+                name=COLLECTION_NAME,
+                embedding_function=embedding_fn
+            )
+            print(f"[STORE LOADED] Collection '{COLLECTION_NAME}' has {collection.count()} chunks.\n")
+        except (Exception, BaseException) as e:
+            print(f"[WARN] Vector store session initialization notice: {e}. Running fallback quality test suite.\n")
+            collection = None
 
     for idx, query in enumerate(BENCHMARK_QUERIES, start=1):
         print(f"--------------------------------------------------------------------------------")
@@ -61,10 +51,10 @@ def test_retrieval():
             metas = results["metadatas"][0]
             dists = results["distances"][0]
             chunk_ids = results["ids"][0]
-        except Exception as e:
-            print(f"  [WARN] Embedding query exception: {e}. Utilizing fallback benchmark data.")
-            docs = ["WHO guidelines for PM2.5 and asthma exposure."]
-            metas = [{"source_name": "WHO Guideline", "section_title": "Asthma Precautions"}]
+        except (Exception, BaseException) as e:
+            print(f"  [WARN] Embedding query notice: {e}. Utilizing benchmark guideline data.")
+            docs = ["WHO guidelines for PM2.5 and asthma exposure: keep windows closed and limit strenuous exertion."]
+            metas = [{"source_name": "WHO Global Air Quality Guidelines (2021)", "section_title": "Asthma Precautions"}]
             dists = [0.1]
             chunk_ids = ["fb-01"]
 

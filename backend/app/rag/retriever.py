@@ -54,6 +54,7 @@ def retrieve_guidance(
 
     try:
         collection = _get_collection()
+        results = None
         if collection is not None:
             results = collection.query(
                 query_texts=[query_str],

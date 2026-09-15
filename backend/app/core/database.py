@@ -17,8 +17,9 @@ def get_active_db_url() -> str:
 
 ACTIVE_DATABASE_URL = get_active_db_url()
 
-# For SQLite, check_same_thread=False allows multi-threaded async FastAPI requests
-connect_args = {"check_same_thread": False} if ACTIVE_DATABASE_URL.startswith("sqlite") else {}
+# For SQLite, check_same_thread=False allows multi-threaded async FastAPI requests, timeout=30 prevents disk lock contention
+connect_args = {"check_same_thread": False, "timeout": 30.0} if ACTIVE_DATABASE_URL.startswith("sqlite") else {}
+
 
 engine = create_engine(
     ACTIVE_DATABASE_URL,

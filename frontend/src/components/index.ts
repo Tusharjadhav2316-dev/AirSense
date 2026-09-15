@@ -12,3 +12,5 @@ export * from './Sidebar';
 export * from './LocationSelector';
 export * from './PageHeader';
 export * from './AppShell';
+export * from './ErrorBoundary';
+
